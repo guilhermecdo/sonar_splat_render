@@ -328,7 +328,7 @@ def visualize_gaussians(xyz: torch.tensor, poses: list, colors=None, start_size=
     frames = visualize_frames(poses, start_size=start_size, end_size=end_size)
     if others: 
         frames += others
-    o3d.visualization.draw_geometries(pcds + frames)
+    #o3d.visualization.draw_geometries(pcds + frames)
 
 def calculate_intrinsic_matrix(hfov: float, vfov: float, H: int, W: int) -> np.ndarray:
     """

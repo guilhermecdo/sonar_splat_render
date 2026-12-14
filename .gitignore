@@ -1,6 +1,9 @@
 .clangd
 compile_commands.json
 
+UM_dataset_matlab
+rendered_sonar_output
+blender
 # Visual Studio Code configs.
 .vscode/
 

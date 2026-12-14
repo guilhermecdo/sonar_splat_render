@@ -5,6 +5,7 @@ from typing_extensions import assert_never
 import matplotlib
 # matplotlib.use("Qt5Agg")
 import cv2
+import open3d as o3d
 import imageio.v2 as imageio
 import numpy as np
 import torch
@@ -75,10 +76,10 @@ def initialize_gs_range_azimuth(return_threshold: float,
     points = c2w @ points.T
     points = points[:3,:].T
 
-    #randomly subsample 
-    if points.shape[0] > num_samples:
-        idx = np.random.choice(points.shape[0], num_samples, replace=False)
-        points = points[idx]
+    # #randomly subsample 
+    # if points.shape[0] > num_samples:
+    #     idx = np.random.choice(points.shape[0], num_samples, replace=False)
+    #     points = points[idx]
 
     # #display points here 
     # pcd = o3d.geometry.PointCloud()
@@ -144,7 +145,7 @@ def sample_points_in_elevation(return_threshold: float,
     points = c2w @ points.T
     points = points[:3,:].T
 
-    #randomly subsample 
+    # #randomly subsample 
     # if points.shape[0] > num_samples:
     #     idx = np.random.choice(points.shape[0], num_samples, replace=False)
     #     points = points[idx]
@@ -156,7 +157,7 @@ def sample_points_in_elevation(return_threshold: float,
     # frame.transform(c2w)
     # o3d.visualization.draw_geometries([pcd, frame])
 
-    # print("done")
+    print("done")
     return points
 
 class SonarSensorDataParser:
@@ -182,6 +183,7 @@ class SonarSensorDataParser:
         skip_frames: int = 100,
         apply_mask: bool = True,
         dset_keep_only_first_image: bool = False,
+        init_from_images: bool = True,
     ):
         self.data_dir = data_dir
         self.factor = factor
@@ -292,16 +294,17 @@ class SonarSensorDataParser:
                             c2w = data['PoseSensor'] 
                             w2c = np.linalg.inv(c2w)
 
-                            initial_points = initialize_gs_range_azimuth(return_threshold=init_threshold, 
-                                                                    c2w=c2w, 
-                                                                    image=image, 
-                                                                    num_range_bins=num_range_bins, 
-                                                                    num_azimuth_bins=num_azimuth_bins, 
-                                                                    max_range=max_range, 
-                                                                    hfov=hfov, vfov=vfov, 
-                                                                    num_samples=samples_per_image, 
-                                                                    randomize_elevation=randomize_elevation)
-                            pcd.append(initial_points)
+                            if init_from_images:
+                                initial_points = initialize_gs_range_azimuth(return_threshold=init_threshold, 
+                                                                        c2w=c2w, 
+                                                                        image=image, 
+                                                                        num_range_bins=num_range_bins, 
+                                                                        num_azimuth_bins=num_azimuth_bins, 
+                                                                        max_range=max_range, 
+                                                                        hfov=hfov, vfov=vfov, 
+                                                                        num_samples=samples_per_image, 
+                                                                        randomize_elevation=randomize_elevation)
+                                pcd.append(initial_points)
 
                             w2c_mats.append(w2c)
                             camera_ids.append(0)
@@ -324,16 +327,17 @@ class SonarSensorDataParser:
                 if dset_keep_only_first_image and len(image_names) > 1:
                     break
 
-        pcd = np.concatenate(pcd, axis=0)
-        # pcd = np.zeros((1,3))
-
-        #find the bounds of the pcd 
-        bounds = np.array([np.min(pcd[:,0]), np.min(pcd[:,1]), np.min(pcd[:,2]), np.max(pcd[:,0]), np.max(pcd[:,1]), np.max(pcd[:,2])])
-        
-        #sample points randomly from the bounds 
-        num_points = num_random_points
-        points = np.random.uniform(bounds[:3], bounds[3:], size=(num_points, 3))
-        pcd = np.concatenate([pcd, points], axis=0)
+        if init_from_images and len(pcd) > 0:
+            pcd = np.concatenate(pcd, axis=0)
+            #find the bounds of the pcd 
+            bounds = np.array([np.min(pcd[:,0]), np.min(pcd[:,1]), np.min(pcd[:,2]), np.max(pcd[:,0]), np.max(pcd[:,1]), np.max(pcd[:,2])])
+            
+            #sample points randomly from the bounds 
+            num_points = num_random_points
+            points = np.random.uniform(bounds[:3], bounds[3:], size=(num_points, 3))
+            pcd = np.concatenate([pcd, points], axis=0)
+        else:
+            pcd = np.zeros((1, 3), dtype=np.float32)
 
         w2c_mats = np.stack(w2c_mats, axis=0)
 
@@ -469,7 +473,6 @@ class SonarSensorDataParser:
 
 class SonarSensorDataset:
     """A simple dataset class."""
-
     def __init__(
         self,
         parser: SonarSensorDataParser,
@@ -477,18 +480,35 @@ class SonarSensorDataset:
     ):
         self.parser = parser
         self.split = split
-        indices = np.arange(len(self.parser.image_names))
+        
+        train_idxs = []
+        test_idxs = []
+        
+        # Iterate over all parsed filenames to check for the explicit "_test.pkl" flag
+        for i, fname in enumerate(self.parser.image_names):
+            if "_test.pkl" in fname:
+                test_idxs.append(i)
+            else:
+                train_idxs.append(i)
+                
+        # If no files have "_test.pkl", fall back to the original test_every ratio
+        if len(test_idxs) == 0:
+            indices = np.arange(len(self.parser.image_names))
+            test_idxs = indices[indices % self.parser.test_every == 0].tolist()
+            train_idxs = indices[indices % self.parser.test_every != 0].tolist()
+            # Handle edge case where test_every == 1
+            if len(indices) == 1 or self.parser.test_every == 1:
+                train_idxs = indices.tolist()
+
         if parser.keep_only_first_image:
-            self.indices = indices[:1]
+            self.indices = [train_idxs[0]] if len(train_idxs) > 0 else []
         else:
             if split == "train":
-                self.indices = indices[indices % self.parser.test_every != 0]
-                if len(indices)==1 or self.parser.test_every == 1: # Single image. Set the image as train set.
-                    self.indices = indices
-                print(f"\033[92mTrain set size: {len(self.indices)}\033[0m") #print in green 
+                self.indices = train_idxs
+                print(f"\033[92mTrain set size: {len(self.indices)}\033[0m") 
             else:
-                self.indices = indices[indices % self.parser.test_every == 0]
-                print(f"\033[91mTest set size: {len(self.indices)}\033[0m") #print in red
+                self.indices = test_idxs
+                print(f"\033[91mTest set size: {len(self.indices)}\033[0m") 
         self.use_polar = True
 
     def __len__(self):

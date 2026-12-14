@@ -6,8 +6,8 @@ if [ $# -lt 2 ]; then
     exit 1
 fi
 
-DATA_DIR="$1"
-RESULTS_DIR="$2"
+DATA_DIR="/home/guilherme/git/sonarsplat_dataset/sonarsplat_dataset/UM_dataset_matlab/data/wood_tablev2"
+RESULTS_DIR="/home/guilherme/git/sonarsplat_dataset/sonarsplat_dataset/UM_dataset_matlab/data/wood_tablev2/results_sonar_render"
 
 python3 examples/sonar_simple_trainer.py \
 "prune_only" \
@@ -30,7 +30,7 @@ python3 examples/sonar_simple_trainer.py \
 "--global_scale" "1.0" \
 "--img_threshold" "0.0" \
 "--init_extent" "1.0" \
-"--init_num_pts" "1000" \
+"--init_num_pts" "150000" \
 "--init_opa" "0.9" \
 "--init_scale" "0.01" \
 "--init_threshold" "0.4" \
@@ -38,7 +38,7 @@ python3 examples/sonar_simple_trainer.py \
 "--intermediate_azimuth_resolution" "0.05" \
 "--lpips_net" "alex" \
 "--max_size_prior_weight" "500.0" \
-"--max_steps" "40000" \
+"--max_steps" "80000" \
 "--near_plane" "-10" \
 "--num_random_points" "2000" \
 "--opacity_prior_weight" "0.0" \
@@ -91,6 +91,6 @@ python3 examples/sonar_simple_trainer.py \
 "--streak_start_step" "2000" \
 "--tb_every" "100" \
 "--tb_save_image" \
-"--test_every" "8" \
+"--test_every" "4" \
 "--train"
 # "--wandb"
